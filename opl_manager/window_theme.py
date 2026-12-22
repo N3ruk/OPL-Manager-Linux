@@ -38,7 +38,7 @@ def set_x11_dark_variant(window_id):
 class NativeWindowTheme(QObject):
     def eventFilter(self, widget, event):
         if (event.type() == QEvent.Type.Show and isinstance(widget, QWidget)
-                and widget.isWindow() and self.parent().platformName() == 'xcb'):
+                and widget.isWindow()):
             set_x11_dark_variant(widget.winId())
         return False
 
@@ -47,6 +47,15 @@ def apply_native_palette(app, palette):
     # Qt Wayland's bradient decoration reads the application palette, not the
     # QWidget stylesheet/palette. This also covers native dialog decorations.
     app.setPalette(QPalette(palette))
-    if not hasattr(app, '_opl_native_window_theme'):
+    if app.platformName() == 'xcb' and not hasattr(app, '_opl_native_window_theme'):
         app._opl_native_window_theme = NativeWindowTheme(app)
         app.installEventFilter(app._opl_native_window_theme)
+
+
+def release_native_theme(app):
+    """Detach the Python event filter before Qt destroys application objects."""
+    theme = getattr(app, '_opl_native_window_theme', None)
+    if theme is not None:
+        app.removeEventFilter(theme)
+        del app._opl_native_window_theme
+        theme.deleteLater()

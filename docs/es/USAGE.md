@@ -6,7 +6,7 @@
 
 Selecciona la raíz OPL o DVD/CD/POPS. La aplicación utiliza la raíz común, respeta carpetas en minúsculas y ofrece crear DVD/CD/ART/CFG/CHT/VMC/POPS si faltan. Las imágenes sueltas se catalogan, pero no se mueven. Revisa los avisos antes de renombrar, convertir o indexar.
 
-El nombre clásico permite hasta 32 bytes de título. Los nombres modernos evitan esa restricción, pero los índices siguen teniendo límites de nombre. Se rechazan colisiones y rutas inseguras. VCD obtiene el ID del nombre, sin inspección interna. UL se lee desde `ul.cfg`; las partes incompletas o ambiguas no se pueden verificar con huellas.
+En DVD/CD, las ISO y ZSO que necesitan un nombre clásico aparecen en **Revisar**. Usa **Renombrar** con el ID del disco y un título de hasta 32 bytes. Al actualizar, las imágenes con nombre pendiente se excluyen del índice automático. El índice manual admite también nombres modernos dentro de los límites del perfil. Se rechazan colisiones y rutas inseguras. VCD obtiene el ID del nombre, sin inspección interna. UL se lee desde `ul.cfg`; las partes incompletas o ambiguas no se pueden verificar con huellas.
 
 ## Índices automáticos
 
@@ -38,3 +38,13 @@ ISO/ZSO conserva el original, comprueba destinos y solo publica resultados compl
 - Índice rechazado: revisa avisos de ID, nombre y permisos; no trunques nombres para ocultarlo.
 - Reiniciar preferencias: cierra la app y edita o elimina `~/.config/opl-manager-linux/settings.json`.
 - Retirar DEB: `sudo apt purge opl-manager-linux`. AppImage: borra su archivo. No se eliminan tus juegos ni datos de biblioteca.
+
+## Alcance y privacidad
+
+Se escanea la carpeta elegida y sus subcarpetas directas DVD/CD/POPS, no todo el disco. ART/CFG/CHT se guardan en la raíz OPL. Preferencias: `~/.config/opl-manager-linux/settings.json`.
+
+El arte remoto es opcional y necesita Internet. El servicio recibe un identificador anónimo de sesión, el ID solicitado y campos de protocolo, no rutas ni archivos de juegos. Las imágenes conservan los derechos de sus titulares.
+
+No incorpora instalación HDD APA/HDL, creación/renombrado UL, extracción óptica, BIN a ISO, subida de arte, sincronización PS2 ni actualizador propio. VCD solo se cataloga; UL admite catálogo, metadatos/arte asociados y huellas de partes completas. No inicia ni configura un servidor UDPBD/SMB.
+
+La validación física en PS2 está pendiente. ZSO, arte, CFG, VMC e índices dependen del cargador y su versión. No se afirma paridad total con la aplicación Windows.

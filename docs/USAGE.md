@@ -6,7 +6,7 @@
 
 Select the OPL root or DVD/CD/POPS. The app associates media folders with their common root, handles lowercase folder names, and offers to create missing DVD/CD/ART/CFG/CHT/VMC/POPS folders. Standalone images are listed but are not moved into media folders. Inspect warnings before renaming, converting or indexing.
 
-Classic names allow a title of up to 32 encoded bytes. Modern names avoid that classic-title restriction, but the selected index profile still has filename limits. Operations reject collisions and unsafe paths. VCD IDs come from filenames; their internal structure is not inspected. UL entries are read from `ul.cfg`; ambiguous or incomplete parts cannot be hashed.
+In DVD/CD, ISO and ZSO files needing a classic name appear in **Revisar**. Use **Renombrar** with the disc ID and a title of up to 32 bytes. Pending names are excluded from automatic indexes. Manual indexing also supports modern names within the selected profile limits. Operations reject collisions and unsafe paths. VCD IDs come from filenames; their internal structure is not inspected. UL entries are read from `ul.cfg`; ambiguous or incomplete parts cannot be hashed.
 
 ## Automatic indexes
 
@@ -38,3 +38,13 @@ ISO/ZSO conversion retains the original, checks destinations and publishes only 
 - Index rejected: inspect ID/name/permission warnings. Do not truncate filenames to conceal the issue.
 - Reset theme/library: close the app and edit or remove `~/.config/opl-manager-linux/settings.json`.
 - Remove DEB: `sudo apt purge opl-manager-linux`. Remove AppImage: delete its file. Neither removes your games or library data.
+
+## Scope and privacy
+
+Library scanning covers the selected directory and direct `DVD`/`CD`/`POPS` subdirectories, not the entire drive. ART/CFG/CHT files live in the associated OPL root. Preferences are stored in `~/.config/opl-manager-linux/settings.json`.
+
+Artwork lookup is optional and requires Internet access. The service receives an anonymous service-session identifier, requested game ID and protocol fields, not your library paths or game files. Downloaded images remain subject to their owners' rights.
+
+Not implemented: APA/HDL internal-HDD installation, UL creation/renaming, optical-disc extraction, BIN-to-ISO conversion, artwork upload, PS2 synchronization or a built-in application updater. VCD support is cataloging only; UL support is cataloging, associated metadata/artwork and complete-part hashing. This application does not start or configure a UDPBD/SMB server.
+
+Physical PS2 validation is still pending. Compatibility of ZSO, artwork, CFG, VMC and index profiles depends on the loader and version you use. No full feature parity with the Windows application is claimed.

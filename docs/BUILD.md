@@ -23,8 +23,8 @@ AppImage includes standalone CPython 3.12.16, PyQt6 6.7.1, Qt 6.7.3, Pillow 11.3
 
 ```sh
 QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests -v
-QT_QPA_PLATFORM=offscreen ./dist/OPL-Manager-Linux-1.0.0-x86_64.AppImage --appimage-extract-and-run --self-test
-./dist/OPL-Manager-Linux-1.0.0-x86_64.AppImage --appimage-extract-and-run --version
+QT_QPA_PLATFORM=offscreen ./dist/OPL-Manager-Linux-1.1.0-x86_64.AppImage --appimage-extract-and-run --self-test
+./dist/OPL-Manager-Linux-1.1.0-x86_64.AppImage --appimage-extract-and-run --version
 (cd dist && sha256sum -c SHA256SUMS)
 ```
 

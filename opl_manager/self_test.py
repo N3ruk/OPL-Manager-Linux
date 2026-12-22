@@ -16,6 +16,7 @@ def run():
         struct.pack_into('<I',b,10,size);struct.pack_into('>I',b,14,size)
         b[28:32]=b'\x01\0\0\x01';b[32]=len(name);b[33:33+len(name)]=name
         return b
+    own_app=QApplication.instance() is None
     app=QApplication.instance() or QApplication([])
     with tempfile.TemporaryDirectory(prefix='opl-manager-self-test-') as temp:
         root=Path(temp);(root/'DVD').mkdir();(root/'CD').mkdir()
@@ -38,7 +39,11 @@ def run():
             for theme in THEMES:
                 window.apply_theme(theme);app.processEvents()
             window.apply_theme('ugm');assert ui.read_settings()['theme']=='ugm'
-            window.close();app.processEvents()
+            window.close()
+            from PyQt6.QtCore import QEvent
+            if own_app:ui.release_native_theme(app)
+            window.deleteLater()
+            app.sendPostedEvents(None,QEvent.Type.DeferredDelete)
         assert hashlib.sha256(source.read_bytes()).hexdigest()==digest
         result={'version':__version__,'database':len(game_database()),'checks':['ISO ID','92-byte index','LZ4 roundtrip','Pillow artwork','8 MiB VMC','Qt window','five themes','temporary settings','original preserved']}
         print(json.dumps(result))

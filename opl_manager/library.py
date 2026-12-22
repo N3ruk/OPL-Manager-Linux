@@ -32,7 +32,17 @@ def refresh_library(root, progress=None, cancel=None):
     index_error = ''
     if any(directory(root, name).is_dir() for name in ('CD', 'DVD')):
         try:
-            result = generate_indexes(root, 64, progress, cancel, scanned=(games, warnings))
+            result = generate_indexes(root, 64, progress, cancel, scanned=([g for g in games if not (g.id_source == 'SYSTEM.CNF' and g.filename_issue)], warnings))
         except (ValueError, OSError) as error:
             index_error = str(error)
     return games, warnings, result, index_error
+
+
+def cover_snapshot(games, cancel=None):
+    """One lookup per ID for a single library, never used to authorize writes."""
+    covers = {}
+    for game in games:
+        cancelled(cancel)
+        if game.game_id and game.game_id not in covers:
+            covers[game.game_id] = game.art_path()
+    return covers

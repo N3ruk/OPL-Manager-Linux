@@ -2,6 +2,12 @@
 
 [English](CHANGELOG.md)
 
+## 1.1.0 — 2026-12-22
+
+- Corregido un fallo al cerrar la aplicación.
+- Las imágenes de DVD/CD sin un nombre válido para OPL quedan en **Revisar** hasta renombrarlas y no se incluyen en el índice automático.
+- Carga de la biblioteca más rápida y navegación más fluida.
+
 ## 1.0.0 — 2026-11-02
 
 Primera versión pública del cliente nativo de Linux inspirado en OPL Manager para Windows.

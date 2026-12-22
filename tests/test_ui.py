@@ -11,11 +11,11 @@ from PyQt6.QtTest import QTest
 from opl_manager import ui
 from test_core import make_iso
 
-app=QApplication.instance() or QApplication([])
+from qt_app import app
 
 class UiTests(unittest.TestCase):
     def setUp(self):
-        self.tmp=tempfile.TemporaryDirectory();self.root=Path(self.tmp.name);make_iso(self.root/'DVD/joe.iso');make_iso(self.root/'DVD/rayman.iso','SLES_512.22')
+        self.tmp=tempfile.TemporaryDirectory();self.root=Path(self.tmp.name);make_iso(self.root/'DVD/SLES_526.78.joe.iso');make_iso(self.root/'DVD/SLES_512.22.rayman.iso','SLES_512.22')
         ui.create_folders(self.root)
         self.config=patch.object(ui,'CONFIG',self.root/'settings.json');self.config.start();self.w=ui.MainWindow();self.w.show();app.processEvents()
     def tearDown(self):
@@ -33,6 +33,26 @@ class UiTests(unittest.TestCase):
         self.w.search.setText('526.78');app.processEvents();self.assertEqual(self.w.current.game_id,'SLES_526.78')
     def test_filter_format_and_empty_selection(self):
         self.load();self.w.format.setCurrentText('ZSO');app.processEvents();self.assertEqual(self.w.table.rowCount(),0);self.assertIsNone(self.w.current);self.assertFalse(self.w.detail_buttons[0].isEnabled())
+    def test_art_snapshot_does_not_probe_disk_on_filter_and_refreshes(self):
+        self.load()
+        with patch.object(ui.Game,'art_path',side_effect=AssertionError('unexpected disk lookup')):
+            self.w.set_filter('art')
+            self.w.search.setText('joe')
+            self.w.search.clear()
+            self.w.update_stats()
+            self.assertEqual(self.w.table.rowCount(),2)
+        from PIL import Image
+        Image.new('RGB',(16,16)).save(self.root/'ART/SLES_526.78_COV.png')
+        self.w.art_updated('saved')
+        self.assertEqual(self.w.table.rowCount(),1)
+        self.assertEqual(self.w.stat_values[2].text(),'1')
+
+    def test_restore_does_not_rewrite_unchanged_preferences(self):
+        self.load()
+        with patch('opl_manager.core.atomic_bytes') as write:
+            ui.save_settings(library=str(self.root))
+            write.assert_not_called()
+
     def test_sidebar_click_filters(self):
         self.load();QTest.mouseClick(self.w.nav[1][0],Qt.MouseButton.LeftButton);self.assertEqual(self.w.filter_mode,'art');self.assertEqual(self.w.table.rowCount(),2)
         QTest.mouseClick(self.w.nav[2][0],Qt.MouseButton.LeftButton);self.assertEqual(self.w.table.rowCount(),0)

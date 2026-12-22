@@ -4,6 +4,7 @@ import csv
 import ctypes
 import ctypes.util
 import hashlib
+from functools import lru_cache
 import io
 import json
 import math
@@ -46,7 +47,9 @@ def serial_key(value: str) -> str:
     return require_id(value).replace('_', '-').replace('.', '')
 
 
+@lru_cache(maxsize=1)
 def game_database() -> dict:
+    """Read-only bundled database, shared across scans in this process."""
     return json.loads((BASE/'assets/games.json').read_text(encoding='utf-8'))
 
 
@@ -63,6 +66,25 @@ class Game:
     id_source: str = ''
     issues: list[str] = field(default_factory=list)
     parts: list[Path] = field(default_factory=list)
+
+    @property
+    def requires_classic_name(self):
+        return self.kind in ('ISO', 'ZSO') and self.path.parent.name.upper() in ('CD', 'DVD')
+
+    @property
+    def filename_issue(self):
+        if not self.requires_classic_name:
+            return ''
+        match = re.fullmatch(r'([A-Z]{4}_[0-9]{3}\.[0-9]{2})\.(.+)', self.path.stem)
+        if (match and match[1] == self.game_id and match[2].strip()
+                and len(match[2].encode('utf-8')) <= 32
+                and not any(c in '<>:"/\\|?*' or ord(c) < 32 for c in match[2])):
+            return ''
+        return 'Renombra el archivo con el formato clásico OPL: ID.Título (hasta 32 bytes de título).'
+
+    @property
+    def needs_review(self):
+        return bool(self.issues or not self.game_id or self.filename_issue)
 
     def art_path(self, kind='COV') -> Path | None:
         if not self.game_id: return None
@@ -227,7 +249,7 @@ def scan_library(root: Path, progress=None, cancel=None):
         if p.is_dir() and p!=root: folders.append(p)
     paths=[]; warnings=[]
     for folder in folders:
-        try: paths.extend(p for p in folder.iterdir() if p.is_file() and not p.is_symlink() and p.suffix.lower() in FORMATS)
+        try: paths.extend(p for p in folder.iterdir() if p.suffix.lower() in FORMATS and not p.is_symlink() and p.is_file())
         except OSError as e: warnings.append(str(e))
     paths=sorted(set(paths),key=lambda p:p.name.casefold()); db=game_database(); games=[]
     # If user selects DVD/CD/POPS itself, use its parent for ART/CFG/CHT.

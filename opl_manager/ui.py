@@ -14,13 +14,13 @@ from PyQt6.QtWidgets import (QApplication,QMainWindow,QWidget,QFrame,QLabel,QPus
     QScrollArea,QSizePolicy,QMenu)
 from . import __version__
 from .themes import DEFAULT_THEME,THEMES,PALETTES,theme_key,stylesheet
-from .window_theme import apply_native_palette
+from .window_theme import apply_native_palette, release_native_theme
 from .cfg_ui import CfgEditor
 from .art_ui import ArtDialog,BatchArtOptions
 from .art import download_art_batch
 from .cfg import update_cfg_titles
 from .operations import game_hashes
-from .library import library_root, missing_folders, create_folders, refresh_library
+from .library import cover_snapshot, library_root, missing_folders, create_folders, refresh_library
 from .games_index import PROFILES, generate_indexes
 from .core import (BASE,Game,Cancelled,scan_library,rename_game,hash_game,export_csv,download_cover,
                    import_art,backup_text,convert_image,ART_TYPES,directory)
@@ -36,7 +36,10 @@ def read_settings():
 
 def save_settings(**changes):
     from .core import atomic_bytes
-    settings=read_settings();settings.update(changes)
+    settings=read_settings()
+    if all(k in settings and settings[k]==v for k,v in changes.items()):
+        return
+    settings.update(changes)
     CONFIG.parent.mkdir(parents=True,exist_ok=True)
     atomic_bytes(CONFIG,json.dumps(settings,ensure_ascii=False).encode())
 
@@ -133,7 +136,7 @@ class MainWindow(QMainWindow):
     def __init__(self,initial=None):
         super().__init__();self.setWindowTitle('OPL Manager Linux');self.setWindowIcon(QIcon(str(BASE/'assets/opl-manager.svg')))
         self.resize(1320,940);self.setMinimumSize(1080,720)
-        self.games=[];self.root=None;self.worker=None;self.thread=None;self.pending_close=False;self.filter_mode='all';self.current=None;self.scan_warnings=[];self.refresh_after_job=False
+        self.games=[];self.covers={};self.root=None;self.worker=None;self.thread=None;self.pending_close=False;self.filter_mode='all';self.current=None;self.scan_warnings=[];self.refresh_after_job=False
         settings=read_settings();self.theme=theme_key(settings.get('theme'));self.colors=PALETTES[self.theme]
         bg=Background();self.setCentralWidget(bg);outer=QHBoxLayout(bg);outer.setContentsMargins(0,0,0,0);outer.setSpacing(0)
         side=QFrame();side.setObjectName('sidebar');side.setFixedWidth(195);sl=QVBoxLayout(side);sl.setContentsMargins(18,32,18,22);sl.setSpacing(8)
@@ -185,7 +188,7 @@ class MainWindow(QMainWindow):
         previous=settings.get('library')
         if not isinstance(previous,str):previous=None
         initial=initial or previous
-        if initial and Path(initial).is_dir():QTimer.singleShot(150,lambda:self.load(Path(initial)))
+        if initial:QTimer.singleShot(0,lambda:self.load_previous(Path(initial)))
 
     def make_menu(self):
         file=self.menuBar().addMenu('Biblioteca')
@@ -244,9 +247,13 @@ class MainWindow(QMainWindow):
         self.update_actions();self.thread.start()
     def on_progress(self,value,total,text):self.progress.setRange(0,total);self.progress.setValue(value);self.status.setText(text)
     def job_error(self,text):
+        if getattr(self,'_batch_art',False):
+            # A cancelled batch may already have saved some covers.
+            self.covers=cover_snapshot(self.games)
         self.status.setText(text)
         if not self.pending_close and not text.startswith('Operación cancelada'):self.error('La operación no se ha completado',text)
     def job_finished(self):
+        self._batch_art=False
         self.worker=None;self.thread=None;self.progress.hide();self.cancel_btn.hide();self.update_stats();self.populate();self.update_actions()
         if self.pending_close:self.close()
         elif self.refresh_after_job:self.refresh_after_job=False;self.refresh()
@@ -256,6 +263,24 @@ class MainWindow(QMainWindow):
         if self.worker:return
         p=QFileDialog.getExistingDirectory(self,'Carpeta de juegos o raíz del USB',str(self.root or Path.home()))
         if p:self.load(Path(p))
+    @staticmethod
+    def read_library(path,progress,cancel):
+        data=refresh_library(path,progress,cancel)
+        return data,cover_snapshot(data[0],cancel)
+
+    def publish_library(self,path,result):
+        data,covers=result
+        self.loaded(path,data,snapshot=covers)
+
+    def load_previous(self,path):
+        def read(progress,cancel):
+            if not path.is_dir():return None
+            root=library_root(path)
+            return root,self.read_library(root,progress,cancel)
+        self.run_job('Analizando juegos y actualizando games.bin…',read,self.previous_loaded)
+    def previous_loaded(self,result):
+        if result:self.publish_library(*result)
+        else:self.status.setText('La última biblioteca no está disponible.')
     def load(self,path):
         if self.worker:return
         try:
@@ -269,13 +294,13 @@ class MainWindow(QMainWindow):
                 create_folders(path)
         except Exception as e:self.error('No se ha podido preparar la biblioteca',e);return
         self.run_job('Analizando juegos y actualizando games.bin…',
-            lambda progress,cancel:refresh_library(path,progress,cancel),lambda data:self.loaded(path,data))
-    def loaded(self,path,data):
-        self.root=path.resolve();self.games,self.scan_warnings,index_result,index_error=data;self.path_label.setText(str(self.root));self.path_label.setToolTip(str(self.root));self.current=None
+            lambda progress,cancel:self.read_library(path,progress,cancel),lambda result:self.publish_library(path,result))
+    def loaded(self,path,data,*,snapshot=None):
+        self.covers=cover_snapshot(data[0]) if snapshot is None else snapshot
+        self.root=path;self.games,self.scan_warnings,index_result,index_error=data;self.path_label.setText(str(self.root));self.path_label.setToolTip(str(self.root));self.current=None
         try:
             save_settings(library=str(self.root))
         except OSError:pass
-        self.update_stats();self.populate()
         summary=f'{len(self.games)} juegos encontrados. '
         if index_result:summary+=f'games.bin automático: {index_result.count} juegos · 92 bytes/juego. '
         if self.scan_warnings:summary+='Avisos: '+' | '.join(self.scan_warnings[:3])
@@ -284,7 +309,7 @@ class MainWindow(QMainWindow):
     def refresh(self):
         if self.root and not self.worker:self.load(self.root)
     def update_stats(self):
-        vals=[str(len(self.games)),size_text(sum(g.size for g in self.games)),str(sum(bool(g.art_path()) for g in self.games)),str(sum(bool(g.issues) or not g.game_id for g in self.games))]
+        vals=[str(len(self.games)),size_text(sum(g.size for g in self.games)),str(sum(bool(self.covers.get(g.game_id)) for g in self.games)),str(sum(g.needs_review for g in self.games))]
         for w,v in zip(self.stat_values,vals):w.setText(v)
     def set_filter(self,mode):
         self.filter_mode=mode
@@ -292,17 +317,18 @@ class MainWindow(QMainWindow):
         self.populate()
     def visible_games(self):
         q=self.search.text().casefold();fmt=self.format.currentText()
-        return [g for g in self.games if (not q or q in f'{g.title} {g.game_id} {g.path.name}'.casefold()) and (fmt=='Todos los formatos' or g.kind==fmt) and (self.filter_mode!='art' or not g.art_path()) and (self.filter_mode!='issues' or g.issues or not g.game_id)]
+        return [g for g in self.games if (not q or q in f'{g.title} {g.game_id} {g.path.name}'.casefold()) and (fmt=='Todos los formatos' or g.kind==fmt) and (self.filter_mode!='art' or not self.covers.get(g.game_id)) and (self.filter_mode!='issues' or g.needs_review) and (self.filter_mode!='all' or not g.needs_review)]
     def populate(self,*args):
         if not hasattr(self,'table'):return
         selected=self.current.path if self.current else None;selected_id=self.current.game_id if self.current else None
-        games=self.visible_games();self.table.setSortingEnabled(False);self.table.setRowCount(0)
+        games=self.visible_games();self.table.setSortingEnabled(False);self.table.setRowCount(0);self.table.setRowCount(len(games))
         for row,g in enumerate(games):
-            self.table.insertRow(row)
-            for c,text in enumerate([g.title,g.game_id or 'Sin ID',g.kind,size_text(g.size),'✓' if g.art_path() else '—']):
-                item=QTableWidgetItem(text);item.setData(Qt.ItemDataRole.UserRole,g);item.setToolTip(str(g.path)+ ('\n'+'\n'.join(g.issues) if g.issues else ''))
+            covered=bool(self.covers.get(g.game_id))
+            tooltip=str(g.path)+('\n'+'\n'.join(g.issues) if g.issues else '')
+            for c,text in enumerate([g.title,g.game_id or 'Sin ID',g.kind,size_text(g.size),'✓' if covered else '—']):
+                item=QTableWidgetItem(text);item.setData(Qt.ItemDataRole.UserRole,g);item.setToolTip(tooltip)
                 if c in (2,3,4):item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                if c==4:item.setForeground(QColor(self.colors['success'] if g.art_path() else self.colors['muted']))
+                if c==4:item.setForeground(QColor(self.colors['success'] if covered else self.colors['muted']))
                 if c==1 and not g.game_id:item.setForeground(QColor(self.colors['warning']))
                 self.table.setItem(row,c,item)
         self.table.setSortingEnabled(True);self.count_label.setText(f'{len(games)} de {len(self.games)} juegos');self.empty.setVisible(not games)
@@ -314,8 +340,8 @@ class MainWindow(QMainWindow):
         row=self.table.currentRow();self.current=self.table.item(row,0).data(Qt.ItemDataRole.UserRole) if row>=0 and self.table.item(row,0) else None
         self.cover.clear()
         if self.current:
-            g=self.current;self.detail_title.setText(g.title);self.detail_title.setToolTip(g.title);self.detail_info.setText(f'{g.game_id or "Sin ID reconocido"}   ·   {g.kind} / {g.media}\n{g.region or "Región desconocida"}   ·   {size_text(g.size)}\nID: {g.id_source}');self.issue.setText('\n'.join(g.issues));self.issue.setToolTip('\n'.join(g.issues))
-            art=g.art_path()
+            g=self.current;self.detail_title.setText(g.title);self.detail_title.setToolTip(g.title);self.detail_info.setText(f'{g.game_id or "Sin ID reconocido"}   ·   {g.kind} / {g.media}\n{g.region or "Región desconocida"}   ·   {size_text(g.size)}\nID: {g.id_source}');issues=g.issues+([g.filename_issue] if g.filename_issue else []);self.issue.setText('\n'.join(issues));self.issue.setToolTip('\n'.join(issues))
+            art=self.covers.get(g.game_id)
             if art:
                 pix=QPixmap(str(art));self.cover.setPixmap(pix.scaled(128,184,Qt.AspectRatioMode.KeepAspectRatio,Qt.TransformationMode.SmoothTransformation))
             else:self.cover.setText('PLAYSTATION 2\n\n'+(g.game_id or 'SIN ID')+'\n\nSIN CARÁTULA')
@@ -360,7 +386,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(label('Nuevo título del archivo','detailTitle'));edit=QLineEdit(g.path.stem)
         import re
         edit.setText(re.sub(r'(?i)^[A-Z]{4}[-_ .]?\d{3}[. -]?\d{2}[. _-]*','',g.path.stem));layout.addWidget(edit)
-        classic=QCheckBox('Nombre clásico OPL: ID.Título.iso (máximo 32 bytes de título)');classic.setChecked(bool(g.game_id));classic.setEnabled(bool(g.game_id));layout.addWidget(classic)
+        classic=QCheckBox('Nombre clásico OPL: ID.Título.iso (máximo 32 bytes de título)');classic.setChecked(bool(g.game_id));classic.setEnabled(bool(g.game_id) and not g.requires_classic_name);layout.addWidget(classic)
         preview=label('','muted');preview.setWordWrap(True);layout.addWidget(preview)
         def update():preview.setText('Resultado: '+(g.game_id+'.' if classic.isChecked() else '')+edit.text().strip()+g.path.suffix.lower())
         edit.textChanged.connect(update);classic.toggled.connect(update);update()
@@ -374,7 +400,12 @@ class MainWindow(QMainWindow):
         if not g or not g.game_id or self.worker:return
         try:ArtDialog(g,self).exec();self.art_updated('Gestión de arte terminada.')
         except Exception as e:self.error('No se ha podido abrir el arte',e)
-    def art_updated(self,text):self.update_stats();self.populate();self.status.setText(text)
+    def art_updated(self,text):
+        self.covers=cover_snapshot(self.games)
+        if not self.worker:
+            self.update_stats()
+            self.populate()
+        self.status.setText(text)
     def batch_covers(self):
         if self.worker:return
         games=[g for g in self.visible_games() if g.game_id]
@@ -386,6 +417,7 @@ class MainWindow(QMainWindow):
             saved,missing,errors=result
             self.art_updated(f'Arte: {saved} imágenes guardadas · {missing} no disponibles · {len(errors)} errores.')
             QMessageBox.information(self,'Descarga de arte',f'Guardadas: {saved}\nNo disponibles en la base: {missing}\nErrores: {len(errors)}'+('\n\n'+'\n'.join(errors[:12]) if errors else ''))
+        self._batch_art=True
         self.run_job('Descargando arte OPL…',lambda p,c:download_art_batch(games,kinds,overwrite,p,c),done)
     def import_image(self):
         g=self.current
@@ -411,19 +443,19 @@ class MainWindow(QMainWindow):
         if self.worker:return
         games=[g for g in self.visible_games() if g.game_id and g.kind in ('ISO','ZSO')]
         if not games:return
-        if QMessageBox.question(self,'Renombrar por lotes',f'Se usarán los títulos de la base local en {len(games)} ISO/ZSO visibles.\nFormato moderno: Título.iso/zso. No se sobrescriben archivos.\n¿Continuar?')!=QMessageBox.StandardButton.Yes:return
+        if QMessageBox.question(self,'Renombrar por lotes',f'Se usarán los títulos de la base local en {len(games)} ISO/ZSO visibles.\nEn CD/DVD se usa el nombre clásico OPL. No se sobrescriben archivos.\n¿Continuar?')!=QMessageBox.StandardButton.Yes:return
         def job(progress,cancel):
             errors=[];saved=0
             for i,g in enumerate(games):
                 if cancel.is_set():errors.append('Operación cancelada; los juegos ya renombrados se conservan.');break
-                try:g.path=rename_game(g,g.title,False);saved+=1
+                try:g.path=rename_game(g,g.title,g.requires_classic_name);saved+=1
                 except Exception as e:errors.append(f'{g.path.name}: {e}')
                 progress(i+1,len(games),g.title)
             # Publish current filenames even when a batch was stopped midway.
-            result=refresh_library(self.root,progress,None)
+            result=self.read_library(self.root,progress,None)
             return saved,errors,result
         def done(result):
-            saved,errors,data=result;self.loaded(self.root,data);self.status.setText(f'{saved} juegos procesados · {len(errors)} avisos. '+('Índice no actualizado.' if data[3] else 'Índices actualizados.'))
+            saved,errors,read=result;self.publish_library(self.root,read);data=read[0];self.status.setText(f'{saved} juegos procesados · {len(errors)} avisos. '+('Índice no actualizado.' if data[3] else 'Índices actualizados.'))
             if errors:self.error('Renombrados no completados','\n'.join(errors[:12]))
         self.run_job('Renombrando juegos…',job,done)
     def checksum(self):
@@ -479,4 +511,11 @@ def main():
         i=sys.argv.index('--library')
         if len(sys.argv)>i+1:root=sys.argv[i+1]
     window=MainWindow(root);window.show()
-    return app.exec()
+    try:
+        return app.exec()
+    finally:
+        # Keep QApplication alive until the main window and its slots are gone.
+        from PyQt6.QtCore import QEvent
+        release_native_theme(app)
+        window.deleteLater()
+        app.sendPostedEvents(None, QEvent.Type.DeferredDelete)

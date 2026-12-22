@@ -7,6 +7,9 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
+      - name: Read package version
+        id: version
+        run: printf 'value=%s\n' "$(cat VERSION)" >> "$GITHUB_OUTPUT"
       - name: Install build and GUI-test requirements
         run: sudo apt-get update && sudo apt-get install -y bubblewrap xvfb xauth binutils
       - name: Build all packages
@@ -15,15 +18,15 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen LD_LIBRARY_PATH="$PWD/build/OPL-Manager-Linux.AppDir/usr/lib" build/OPL-Manager-Linux.AppDir/usr/python/bin/python3 -m unittest discover -s tests -v
       - name: AppImage checks without FUSE
         run: |
-          ./dist/OPL-Manager-Linux-1.0.0-x86_64.AppImage --appimage-extract-and-run --version
-          xvfb-run -a ./dist/OPL-Manager-Linux-1.0.0-x86_64.AppImage --appimage-extract-and-run --self-test
+          "./dist/OPL-Manager-Linux-${{ steps.version.outputs.value }}-x86_64.AppImage" --appimage-extract-and-run --version
+          xvfb-run -a "./dist/OPL-Manager-Linux-${{ steps.version.outputs.value }}-x86_64.AppImage" --appimage-extract-and-run --self-test
           (cd dist && sha256sum -c SHA256SUMS)
       - name: DEB installation, self-check and removal
         run: |
-          sudo apt-get install -y ./dist/opl-manager-linux_1.0.0_amd64.deb
+          sudo apt-get install -y "./dist/opl-manager-linux_${{ steps.version.outputs.value }}_amd64.deb"
           xvfb-run -a opl-manager-linux --self-test
           sudo apt-get purge -y opl-manager-linux
       - uses: actions/upload-artifact@v4
         with:
-          name: OPL-Manager-Linux-1.0.0
+          name: OPL-Manager-Linux-${{ steps.version.outputs.value }}
           path: dist/*
